@@ -1,0 +1,18 @@
+# Cancik firmware - gerekli Arduino kutuphaneleri
+# Arduino IDE: Tools > Manage Libraries... ile ara ve kur.
+# (Asagidaki surumlerle derlenip test edildi.)
+
+U8g2               2.37.1   (olikraus)                 - OLED ekran
+VL53L0X            1.3.1    (Pololu)                   - lazer mesafe sensoru
+Adafruit NeoPixel  1.15.6   (Adafruit)                 - WS2812 LED cubugu
+ESP32-audioI2S     4.0.1    (schreibfaul1)             - MAX98357A hoparlor (Audio.h)
+                            Library Manager'da yoksa: https://github.com/schreibfaul1/ESP32-audioI2S
+                            -> Code > Download ZIP, sonra Sketch > Include Library > Add .ZIP Library
+
+# Kart paketi (Tools > Board > Boards Manager): "esp32 by Espressif Systems"
+#   Test edildi: 3.3.13 ve 4.0.0 -> ikisi de derleniyor.
+#   DIKKAT: 3.3.6 ve daha eski surumlerde ESP32-audioI2S 4.0.1 DERLENMEZ
+#   (useBuiltinCACertBundle hatasi). En az 3.3.13 kullan.
+# Kart ayarlari: Board = "XIAO_ESP32S3", PSRAM = "OPI PSRAM"
+
+# Hazir gelenler (ayrica kurma): Wire, WiFi, WebServer, ESPmDNS, esp_camera, esp_http_server
