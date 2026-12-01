@@ -1,0 +1,25 @@
+# Cancik beyni - Python 3.11+
+# Kurulum:  python -m venv .venv  &&  (Windows) .venv\Scripts\activate  |  (Mac/Linux) source .venv/bin/activate
+#           pip install -r requirements.txt
+
+anthropic>=2.16,<3
+python-dotenv>=1.0,<2
+requests>=2.31,<3
+
+# Görme. ArUco için contrib sürümü. ultralytics, opencv-python'u da kurar; ikisi çakışıp
+# "cv2.aruco yok" hatası alırsan:  pip uninstall -y opencv-python opencv-contrib-python
+#                                   pip install opencv-contrib-python
+opencv-contrib-python>=4.8,<6
+numpy>=1.26
+ultralytics>=8.3,<9
+
+# Konuşma (Türkçe ses, internet gerekir) ve bilgisayardan çalma
+edge-tts>=7.0,<8
+pygame>=2.6,<3
+
+# --- İsteğe bağlı: sesle konuşmak (--voice) için başındaki # işaretlerini kaldır ---
+# faster-whisper>=1.1,<2
+# sounddevice>=0.5,<1
+
+# --- Testler için ---
+pytest>=8
