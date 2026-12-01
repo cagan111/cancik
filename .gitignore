@@ -1,0 +1,21 @@
+# Gizli ayarlar - asla GitHub'a gitmesin
+firmware/cancik/config.h
+software/.env
+.env
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# Beynin yerel verileri ve indirilen modeller
+software/data/
+*.pt
+software/tts_cache/
+
+# Arduino derleme ciktilari
+build/
+*.bin
+*.elf
