@@ -29,7 +29,8 @@ from brain.voice import Voice  # noqa: E402
 
 HELP = """Komutlar:
   /status  robotun durumu ve kameranın gördükleri
-  /places  bilinen yerler (ArUco işaretleri)
+  /places  bilinen yerler
+  /ogren   odayı öğren (robot yerinde dönüp yerleri kendisi bulur)
   /tasks   zamanlanmış görevler
   /help    bu yardım
   /quit    çıkış"""
@@ -87,13 +88,14 @@ class App:
             except RobotError as exc:
                 print(f"[Cancik] UYARI: {exc}\n          Yine de başlıyorum; robot açılınca komutlar çalışır.")
 
-        # --- görme ---
+        # --- yerler ve görme (YOLO-World öğrenilen yerleri arar) ---
+        self.places = Places()
         self.vision = None
         if not args.no_camera:
-            self.vision = Vision(camera_source, use_yolo=not args.no_yolo, show=args.show)
+            self.vision = Vision(camera_source, use_yolo=not args.no_yolo, show=args.show,
+                                 classes_provider=self.places.queries)
 
-        # --- hafıza, yerler, görevler, ses, ajan ---
-        self.places = Places()
+        # --- hafıza, görevler, ses, ajan ---
         self.memory = Memory()
         self.tasks = TaskStore()
         self.voice = Voice(self.robot, output=args.audio, enabled=not args.mute, listen_enabled=args.voice)
@@ -142,10 +144,16 @@ class App:
             if self.vision:
                 if self.vision.last_error:
                     print(f"Kamera: {self.vision.last_error}")
-                print(self.vision.latest_scene().to_text(self.places.all()))
+                print(self.vision.latest_scene().to_text(self.places.marker_names(),
+                                                         self.places.label_names()))
             print(f"Ses çıkışı: {self.voice.output}")
         elif cmd == "/places":
             print(f"Yerler: {self.places.describe()}  (dosya: {self.places.path})")
+        elif cmd in ("/ogren", "/öğren"):
+            self.say_reply(self.agent.chat(
+                "[Sistem] Çağan odayı öğrenmeni istedi. learn_room aracını kullan, "
+                "sonra öğrendiğin yerleri kısaca söyle."
+            ))
         elif cmd == "/tasks":
             print(self.tasks.list_text())
         else:

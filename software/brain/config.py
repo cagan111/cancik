@@ -86,6 +86,13 @@ YOLO_MODEL = _str("YOLO_MODEL", "yolo11n.pt")
 YOLO_EVERY_N = _int("YOLO_EVERY_N", 5)  # her N karede bir YOLO çalıştır (bilgisayar yorulmasın)
 YOLO_CONFIDENCE = _float("YOLO_CONFIDENCE", 0.45)
 CAMERA_HFOV_DEG = _float("CAMERA_HFOV_DEG", 62.0)  # kameranın yatay görüş açısı (OV2640 ~ 60-66)
+# YOLO-World: "door", "desk" gibi İSTEDİĞİMİZ kelimeleri arayabilen dedektör (işaret gerekmez).
+# Kurulamazsa normal YOLO'ya geçilir. Sınıf listesi = aşağıdaki temel sınıflar + öğrenilen yerler.
+USE_YOLO_WORLD = _bool("USE_YOLO_WORLD", True)
+YOLO_WORLD_MODEL = _str("YOLO_WORLD_MODEL", "yolov8s-worldv2.pt")
+WORLD_BASE_CLASSES = [c.strip() for c in _str(
+    "WORLD_BASE_CLASSES", "person,cat,dog,chair,laptop,cup,bottle,book,cell phone,backpack"
+).split(",") if c.strip()]
 SCENE_MAX_AGE_S = _float("SCENE_MAX_AGE_S", 3.0)  # bundan eski görüntü "bayat" sayılır
 WEBCAM_INDEX = _int("WEBCAM_INDEX", 0)  # --no-robot modunda dizüstü kamerası
 
@@ -98,6 +105,16 @@ SEARCH_STEP_DEG = _float("SEARCH_STEP_DEG", 30.0)
 APPROACH_STEP_CM = _float("APPROACH_STEP_CM", 10.0)
 APPROACH_MAX_STEPS = _int("APPROACH_MAX_STEPS", 30)
 VISION_SETTLE_S = _float("VISION_SETTLE_S", 0.6)  # hareketten sonra yeni kare için bekleme
+
+# --- İşaretsiz yer bulma (varsayılan yöntem) ---
+PLACE_IMAGES_DIR_NAME = "place_images"  # data/ içinde yerlerin küçük referans fotoğrafları
+PLACE_THUMB_WIDTH = _int("PLACE_THUMB_WIDTH", 320)
+PLACE_ARRIVE_SIZE = _float("PLACE_ARRIVE_SIZE", 0.45)  # nesne kutusu görüntünün bu kadarını kaplarsa "vardım"
+PLACE_ARRIVE_MM = _int("PLACE_ARRIVE_MM", 300)  # ya da mesafe sensörü bundan yakın derse "vardım"
+ORB_MIN_GOOD = _int("ORB_MIN_GOOD", 15)  # referans fotoğrafla en az bu kadar iyi eşleşme = "buldum"
+ORB_RATIO = _float("ORB_RATIO", 0.75)  # Lowe oran testi (küçük = daha seçici)
+LEARN_VIEWS = _int("LEARN_VIEWS", 8)  # oda turunda kaç yöne bakılacak (8 x 45 derece)
+LEARN_IMAGE_WIDTH = _int("LEARN_IMAGE_WIDTH", 320)  # tur fotoğrafları Claude'a bu genişlikte gider
 
 # --- Ses ---
 TTS_ENABLED = _bool("TTS_ENABLED", True)

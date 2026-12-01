@@ -12,6 +12,8 @@ requests>=2.31,<3
 opencv-contrib-python>=4.8,<6
 numpy>=1.26
 ultralytics>=8.3,<9
+# YOLO-World (işaretsiz yer bulma) ilk çalıştırmada CLIP metin modelini kendisi kurar/indirir;
+# bunun için bilgisayarda git ve internet olmalı. Olmazsa program normal YOLO'ya geçer.
 
 # Konuşma (Türkçe ses, internet gerekir) ve bilgisayardan çalma
 edge-tts>=7.0,<8

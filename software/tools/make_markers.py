@@ -1,5 +1,9 @@
 """Yazdırılabilir ArUco işaretleri (DICT_4X4_50, no 0-5) üretir.
 
+İşaretler ARTIK ŞART DEĞİL: Cancik yerleri kendisi öğrenir (/ogren). İşaret sadece
+bir yere çok hassas gitmek istersen yardımcıdır. Bir işareti bir yere bağlamak için
+data/places.json içinde o yerin "marker_id" alanına numarasını yaz.
+
 Kullanım (software/ klasöründen):
     python tools/make_markers.py
 Çıktı: software/markers/ içinde marker_0.png ... marker_5.png ve markers_A4.pdf
@@ -26,11 +30,15 @@ ASCII_MAP = str.maketrans("çğıöşüÇĞİÖŞÜ", "cgiosuCGIOSU")  # OpenCV 
 
 def place_names() -> dict[int, str]:
     path = SOFTWARE_DIR / "data" / "places.json"
-    names = {0: "kapı", 1: "masa", 2: "yatak"}
+    names: dict[int, str] = {}
     if path.exists():
         try:
-            names = {int(k): v for k, v in json.loads(path.read_text(encoding="utf-8")).items()}
-        except ValueError:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict) and "places" in raw:  # yeni biçim: işaret isteğe bağlı
+                names = {int(p["marker_id"]): p["name"] for p in raw["places"] if p.get("marker_id") is not None}
+            else:  # eski biçim {"0": "kapı"}
+                names = {int(k): v for k, v in raw.items()}
+        except (ValueError, KeyError, TypeError):
             pass
     return names
 

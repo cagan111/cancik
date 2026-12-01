@@ -5,7 +5,9 @@
 
 from __future__ import annotations
 
+import base64
 import copy
+import json
 import sys
 import time
 from datetime import datetime
@@ -64,6 +66,9 @@ class FakeVision:
 
     def latest_jpeg(self, max_width=None):
         return encode_jpeg(np.zeros((48, 64, 3), np.uint8))
+
+    def latest_frame(self):
+        return np.zeros((240, 320, 3), np.uint8)
 
 
 def msg(content, stop_reason):
@@ -193,6 +198,7 @@ def test_agent_tools_tasks_memory_places(tmp_path):
     assert "07:30" in agent.run_tool("list_tasks", {})
     assert "silindi" in agent.run_tool("delete_task", {"id": 1})
     assert agent.run_tool("remember", {"note": "Çağan pizzayı sever"}) == "Not kaydedildi."
+    agent.places.set_marker(1, "masa")  # isteğe bağlı işaret: FakeVision işaret 1'i gösteriyor
     assert "vardım" in agent.run_tool("go_to_place", {"name": "MASA"})
     assert "Mesafe sensörü" in agent.run_tool("look_around", {})
 
@@ -242,11 +248,25 @@ def test_memory_save_load(tmp_path):
 # ---------------------------------------------------------------- yerler
 def test_places_mapping(tmp_path):
     places = Places(tmp_path / "places.json")
-    assert places.id_for("Kapı") == 0 and places.id_for("KAPI") == 0
-    assert places.id_for("masa") == 1 and places.id_for("2") == 2
-    assert places.id_for("mutfak") is None
-    places.set(3, "Mutfak")
-    assert Places(tmp_path / "places.json").id_for("mutfak") == 3
+    # varsayılan yerler işaretsiz, İngilizce arama kelimeleriyle gelir
+    assert places.find("KAPI").query == "door" and places.find("Kapı").marker_id is None
+    assert places.find("desk").name == "masa"
+    assert places.find("mutfak") is None
+    places.set_marker(3, "Mutfak")
+    places.set_marker(3, "masa")  # aynı işaret başka yere taşınınca eskisinden silinir
+    again = Places(tmp_path / "places.json")
+    assert again.find("mutfak").marker_id is None and again.id_for("masa") == 3
+    assert again.find("3").name == "masa"
+    assert again.marker_names() == {3: "masa"} and again.label_names()["desk"] == "masa"
+    assert again.queries()[:3] == ["door", "desk", "bed"]
+
+
+def test_places_old_format_is_migrated(tmp_path):
+    path = tmp_path / "places.json"
+    path.write_text('{"0": "kapı", "1": "masa"}', encoding="utf-8")
+    places = Places(path)
+    assert places.id_for("kapı") == 0 and places.find("masa").query == "desk"
+    assert "places" in json.loads(path.read_text(encoding="utf-8"))
 
 
 def test_go_to_marker_finds_and_arrives():
@@ -414,3 +434,154 @@ def test_look_around_reports_room_brightness(tmp_path):
     agent, _, _ = make_agent(tmp_path, [], robot=robot, vision=vision)
     text = agent.run_tool("look_around", {})
     assert "Oda aydınlığı: 20/255 (karanlık)" in text
+
+
+# ---------------------------------------------------------------- işaretsiz yerler
+from brain.learn import learn_room, parse_learn_response  # noqa: E402
+from brain.matching import orb_match  # noqa: E402
+from brain.navigation import go_to_place, locate  # noqa: E402
+from brain.vision import DetectedObject  # noqa: E402
+
+
+def textured(seed: int, h=160, w=160):
+    """ORB'nin köşe bulabileceği rastgele desenli bir resim."""
+    rng = np.random.default_rng(seed)
+    img = (rng.random((h // 8, w // 8)) * 255).astype(np.uint8)
+    img = cv2.resize(img, (w, h), interpolation=cv2.INTER_NEAREST)
+    for _ in range(25):
+        x, y = (int(v) for v in rng.integers(0, w - 20, 2))
+        cv2.circle(img, (x + 10, y + 10), int(rng.integers(3, 12)), int(rng.integers(0, 255)), -1)
+    return cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
+
+
+class WorldVision(FakeVision):
+    """Sahte YOLO-World: 'desk' 90 derecede duruyor; yaklaştıkça kutusu büyür."""
+
+    def __init__(self, robot, label="desk", heading=90.0, visible=True, frame=None):
+        super().__init__(robot, marker_heading=heading, visible=False)
+        self.label, self.heading, self.obj_visible, self.frame = label, heading, visible, frame
+
+    def latest_scene(self):
+        objects = []
+        diff = (self.heading - self.robot.heading_deg + 180) % 360 - 180
+        if self.obj_visible and abs(diff) <= 31:
+            width = 0.15 + 0.01 * self.robot.position_cm
+            objects.append(DetectedObject(self.label, 0.8, diff / 31, width, (100, 50, 200, 200)))
+        return Scene(objects, [], time.time(), 120.0)
+
+    def latest_frame(self):
+        return self.frame if self.frame is not None else textured(99, 240, 320)
+
+
+def test_learning_tour_parses_claude_json(tmp_path):
+    robot = FakeRobot(verbose=False)
+    places = Places(tmp_path / "places.json")
+    answer = """İşte buldum:
+```json
+{"places": [
+  {"view": 2, "name": "Masa", "query": "Desk!", "x_start": 0.3, "x_end": 0.7},
+  {"view": 5, "name": "büyük dolap", "query": "wardrobe", "x_start": 0.9, "x_end": 0.1},
+  {"view": 9, "name": "uzay", "query": "space"},
+  {"view": 3, "name": "masa", "query": "table"},
+  {"name": "eksik"}
+]}
+```"""
+    client = FakeClient([msg([at.TextBlock(type="text", text=answer)], "end_turn")])
+    result = learn_room(robot, WorldVision(robot, frame=textured(1, 480, 640)), places, client, "claude-haiku-5-5")
+
+    assert "masa" in result and "büyük dolap" in result
+    assert sum(1 for c in robot.calls if c[0] == "turn") == 8 and robot.heading_deg == 0  # 8x45, başa döndü
+    images = [b for b in client.calls[0]["messages"][0]["content"] if b["type"] == "image"]
+    assert len(images) == 8  # TEK istekte 8 küçük fotoğraf
+    first = cv2.imdecode(np.frombuffer(base64.b64decode(images[0]["source"]["data"]), np.uint8), cv2.IMREAD_COLOR)
+    assert first.shape[1] == config.LEARN_IMAGE_WIDTH
+
+    masa = places.find("masa")
+    assert masa.query == "desk" and masa.heading_deg == 90 and masa.source == "tour"
+    assert (places.path.parent / masa.image).exists()
+    dolap = places.find("büyük dolap")
+    assert dolap.query == "wardrobe" and dolap.heading_deg == 225
+    assert places.find("uzay") is None  # geçersiz görüntü numarası atlandı
+    assert "wardrobe" in places.queries()  # YOLO-World artık dolabı da arar
+
+    with pytest.raises(ValueError):
+        parse_learn_response("JSON yok", 8)
+
+
+def test_remember_place_saves_reference(tmp_path):
+    robot = FakeRobot(verbose=False)
+    agent, client, _ = make_agent(tmp_path, [], robot=robot, vision=WorldVision(robot, heading=0))
+    out = agent.run_tool("remember_place", {"name": "Çalışma Masam", "query": "desk"})
+    assert "hatırladım" in out
+    place = agent.places.find("çalışma masam")
+    img = cv2.imread(str(agent.places.path.parent / place.image))
+    assert place.query == "desk" and place.source == "told"
+    assert img.shape[:2] == (150, 100)  # dedektörün kutusu (100,50)-(200,200) kesildi
+
+    # query verilmezse Claude'a fotoğrafla sorulur
+    client.responses = [msg([at.TextBlock(type="text", text="Bookshelf")], "end_turn")]
+    agent.run_tool("remember_place", {"name": "kitaplık"})
+    assert agent.places.find("kitaplık").query == "bookshelf"
+    assert client.calls[-1]["messages"][0]["content"][0]["type"] == "image"
+
+
+def test_go_to_place_markerless_via_detector(tmp_path, monkeypatch):
+    places = Places(tmp_path / "places.json")
+    robot = FakeRobot(verbose=False)
+    result = go_to_place(robot, WorldVision(robot, heading=90), places, "masa")
+    assert "vardım" in result and "yaklaşık" in result
+    assert robot.heading_deg == 90 and robot.position_cm >= 30  # 0.15 + 0.01*cm >= 0.45
+
+    robot = FakeRobot(verbose=False, obstacle_mm=200)  # sensör yakın diyor (300 mm altı) ama yol açık
+    assert "vardım" in go_to_place(robot, WorldVision(robot, heading=0), places, "masa")
+    assert robot.position_cm == 0
+
+    robot = FakeRobot(verbose=False, obstacle_mm=100)  # 10 cm: sensör kuralıyla zaten "vardım"
+    assert "vardım" in go_to_place(robot, WorldVision(robot, heading=0), places, "masa")
+    monkeypatch.setattr(config, "PLACE_ARRIVE_MM", 50)  # sensör kuralını kapat: ileri gitme reddedilsin
+    robot = FakeRobot(verbose=False, obstacle_mm=100)
+    assert "güvenlik" in go_to_place(robot, WorldVision(robot, heading=0, visible=True), places, "masa")
+
+    robot = FakeRobot(verbose=False)
+    result = go_to_place(robot, WorldVision(robot, visible=False), places, "masa")
+    assert "bulamadım" in result and "look_with_camera" in result  # dürüstçe pes et, Claude'a ipucu
+    assert "bilmiyorum" in go_to_place(robot, WorldVision(robot), places, "uzay gemisi")
+
+
+def test_orb_matcher_on_synthetic_images():
+    ref = textured(7)
+    frame = textured(123, 240, 640)  # farklı desenli arka plan
+    frame[40:200, 440:600] = ref  # referans sağ tarafta
+    match = orb_match(ref, frame)
+    assert match is not None and match.good >= config.ORB_MIN_GOOD
+    assert 0.25 < match.x < 0.75 and 0.1 < match.size < 0.35
+    assert orb_match(ref, textured(555, 240, 640)) is None  # alakasız sahne
+
+    # dedektör görmezse locate ORB'ye düşer
+    from brain.places import Place
+
+    target = locate(Place("poster", "poster"), Scene([], [], time.time()), frame, ref)
+    assert target is not None and target.how == "orb" and target.x > 0
+
+
+def test_yolo_world_classes_follow_learned_places(tmp_path):
+    places = Places(tmp_path / "places.json")
+    vision = Vision(0, use_yolo=False, classes_provider=places.queries)
+
+    class FakeWorld:  # ağırlık indirmeden YOLO-World yerine geçer
+        def __init__(self):
+            self.sets = []
+
+        def set_classes(self, classes):
+            self.sets.append(list(classes))
+
+    vision._yolo, vision._is_world = FakeWorld(), True
+    vision._update_world_classes()
+    vision._update_world_classes()  # değişiklik yoksa tekrar ayarlanmaz
+    assert len(vision._yolo.sets) == 1 and {"person", "door", "desk", "bed"} <= set(vision._yolo.sets[0])
+    places.upsert("dolap", query="wardrobe")
+    vision._update_world_classes()
+    assert vision._yolo.sets[-1][-1] == "wardrobe"
+    # dedektör etiketi sahne metninde Türkçe yer adıyla görünür
+    scene = Scene([DetectedObject("wardrobe", 0.7, 0.5, 0.2)], [], time.time())
+    assert "dolap (sağda" in scene.to_text(places.marker_names(), places.label_names())

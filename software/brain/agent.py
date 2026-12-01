@@ -17,7 +17,8 @@ from datetime import datetime
 import anthropic
 
 from brain import config
-from brain.places import go_to_marker
+from brain.learn import ask_query, learn_room
+from brain.navigation import go_to_place
 from brain.robot import LIGHT_MODES, LOOKS, MOODS, RobotError
 from brain.vision import shrink_jpeg
 
@@ -50,6 +51,14 @@ Araç kullanımı:
   önemli tarihler) remember ile kısaca kaydet. Her şeyi kaydetme.
 - Hatırlatma ya da günlük iş isterse add_task ile görev oluştur.
 
+Yerler ve gezinme:
+- Odadaki yerleri (kapı, masa, yatak...) kendin öğrenebilirsin; işaret yapıştırmaya gerek yok.
+  Çağan "odayı öğren" derse learn_room ile yerinde dönüp etrafı öğren.
+- Çağan bir yeri gösterip adını söylerse ("burası masam" gibi) remember_place ile o anki görüntüyü
+  o adla kaydet; query için yerin basit İngilizce adını ver (ör. masa -> desk).
+- go_to_place işaretsiz çalışırken YAKLAŞIKTIR: nesneyi kamerayla arar, tam yerine varamayabilir.
+  Bunu dürüstçe söyle. Bulamazsa bir kez look_with_camera ile bakıp karar verebilirsin.
+
 Işık (8 LED):
 - Yavaş nefes alan zümrüt yeşili "signature" ışığı senin kişiliğinin görünüşü; boştayken hep o açık olsun.
 - Gece ya da oda karanlıkken Çağan yanındaysa veya isterse yumuşak bir "warm" ışık açabilirsin.
@@ -61,7 +70,7 @@ Işık (8 LED):
 Hal hatır sorarken kısa ve sevimli ol, asla dırdır etme ya da ders verir gibi konuşma.
 
 Şu an (bilgisayarın yerel saati): {now} ({part_of_day})
-Bildiğin yerler (işaret no = yer): {places}
+Bildiğin yerler: {places}
 Zamanlanmış görev sayısı: {task_count}
 Hafızandaki notlar:
 {memory}"""
@@ -142,9 +151,31 @@ TOOLS = [
         "input_schema": {"type": "object", "properties": {}},
     },
     {
+        "name": "learn_room",
+        "description": "Odayı öğren: yerinde 8 yöne dönüp fotoğraf çeker, gidilebilecek yerleri (kapı, masa, "
+                       "dolap...) bulup kaydeder. Yaklaşık 1 dakika sürer; sadece Çağan isteyince ya da "
+                       "hiç yer bilmiyorsan kullan.",
+        "input_schema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "remember_place",
+        "description": "Kameranın şu an gördüğü yeri verilen adla hatırla (ör. Çağan 'burası masam' derse). "
+                       "Referans fotoğrafı kaydeder; sonra go_to_place ile oraya gidebilirsin.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "Türkçe yer adı, ör. 'masa'"},
+                "query": {"type": "string",
+                          "description": "Nesne dedektörü için basit İngilizce isim, ör. 'desk'. "
+                                         "Boş bırakırsan fotoğrafa bakılıp ayrıca sorulur (daha pahalı)."},
+            },
+            "required": ["name"],
+        },
+    },
+    {
         "name": "go_to_place",
-        "description": "Bilinen bir yere (ör. kapı, masa, yatak) git. Yer işaretini arar, ona döner ve "
-                       "yaklaşır. Biraz zaman alır.",
+        "description": "Bilinen bir yere (ör. kapı, masa, yatak) git. İşareti varsa onu, yoksa nesneyi kamerayla "
+                       "arar, ona döner ve yaklaşır. İşaretsizken yaklaşıktır. Biraz zaman alır.",
         "input_schema": {
             "type": "object",
             "properties": {"name": {"type": "string", "description": "Yerin adı, ör. 'masa'"}},
@@ -365,12 +396,19 @@ class CancikAgent:
         if name == "go_to_place":
             place = str(args["name"])
             if self.vision is None:
-                raise ToolError("Kamera kapalı, yer işaretlerini göremem.")
-            marker_id = self.places.id_for(place)
-            if marker_id is None:
-                raise ToolError(f"'{place}' diye bir yer bilmiyorum. Bildiğim yerler: {self.places.describe()}")
+                raise ToolError("Kamera kapalı, yerleri göremem.")
+            if self.places.find(place) is None:
+                raise ToolError(f"'{place}' diye bir yer bilmiyorum. Bildiğim yerler: {self.places.describe()}. "
+                                "Çağan'dan göstermesini isteyebilir ya da learn_room kullanabilirsin.")
             self._start_scan()  # yola çıkmak uzun sürer: yeşil tarama ışığı
-            return go_to_marker(self.robot, self.vision, marker_id, self.places.name_for(marker_id))
+            return go_to_place(self.robot, self.vision, self.places, place)
+        if name == "learn_room":
+            if self.vision is None:
+                raise ToolError("Kamera kapalı, odayı öğrenemem.")
+            self._start_scan()
+            return learn_room(self.robot, self.vision, self.places, self.client, self.model)
+        if name == "remember_place":
+            return self._remember_place(str(args["name"]), args.get("query"))
         if name == "remember":
             return self.memory.remember(str(args["note"]))
         if name == "add_task":
@@ -386,6 +424,26 @@ class CancikAgent:
             self.voice.speak(str(args["text"]))
             return "Söylendi."
         raise ToolError(f"Böyle bir araç yok: {name}")
+
+    def _remember_place(self, name: str, query: str | None) -> str:
+        frame = self.vision.latest_frame() if self.vision else None
+        if frame is None:
+            raise ToolError("Kameradan güncel görüntü yok, burayı kaydedemem.")
+        if not query:
+            query = ask_query(self.client, self.model, name, frame)  # Claude'a İngilizce adını sor
+        query = query.strip().lower()
+        # dedektör o nesneyi şu an görüyorsa sadece onun kutusunu sakla, yoksa ortadaki kısmı
+        hits = [o for o in self.vision.latest_scene().objects if o.label.lower() == query and o.box]
+        if hits:
+            x1, y1, x2, y2 = max(hits, key=lambda o: o.confidence).box
+            crop = frame[max(0, y1):y2, max(0, x1):x2]
+        else:
+            h, w = frame.shape[:2]
+            crop = frame[int(h * 0.2):int(h * 0.8), int(w * 0.2):int(w * 0.8)]
+        if crop.size == 0:
+            crop = frame
+        self.places.upsert(name, query=query, frame=crop, source="told")
+        return f"Tamam, burayı '{name}' olarak hatırladım (aradığım kelime: {query})."
 
     def _set_light(self, args: dict) -> str:
         mode = str(args["mode"])
@@ -410,7 +468,8 @@ class CancikAgent:
 
     def _look_around(self) -> str:
         scene = self.vision.latest_scene() if self.vision else None
-        text = scene.to_text(self.places.all()) if scene else "Kamera kapalı."
+        text = (scene.to_text(self.places.marker_names(), self.places.label_names())
+                if scene else "Kamera kapalı.")
         try:
             mm = self.robot.status().get("distance_mm", -1)
             if mm is not None and mm >= 0:
