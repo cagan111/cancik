@@ -49,6 +49,7 @@ DATA_DIR = Path(_str("CANCIK_DATA_DIR", str(SOFTWARE_DIR / "data")))
 PLACES_FILE = DATA_DIR / "places.json"
 MEMORY_FILE = DATA_DIR / "memory.json"
 TASKS_FILE = DATA_DIR / "tasks.json"
+ROUTINES_FILE = DATA_DIR / "routines.json"
 
 # --- Robot bağlantısı ---
 ROBOT_HOST = _str("ROBOT_HOST", "cancik.local")
@@ -140,3 +141,19 @@ MEMORY_PROMPT_NOTES = _int("MEMORY_PROMPT_NOTES", 10)
 TASK_CHECK_SECONDS = _float("TASK_CHECK_SECONDS", 20.0)
 TASK_GRACE_MINUTES = _int("TASK_GRACE_MINUTES", 30)  # bu kadar geç kalmış görev artık çalışmaz
 CHECKIN_MINUTES = _int("CHECKIN_MINUTES", 120)
+
+# --- Telegram (bkz. brain/telegram.py) ---
+TELEGRAM_BOT_TOKEN = _str("TELEGRAM_BOT_TOKEN", "")
+TELEGRAM_CHAT_ID = _str("TELEGRAM_CHAT_ID", "")
+
+# --- Oda bekçisi ---
+GUARD_ARM_DELAY_S = _int("GUARD_ARM_DELAY_S", 60)  # açtıktan sonra odadan çıkman için süre
+GUARD_COOLDOWN_S = _int("GUARD_COOLDOWN_S", 60)  # iki fotoğraf arasında en az bu kadar bekle
+GUARD_MIN_CONFIDENCE = _float("GUARD_MIN_CONFIDENCE", 0.55)
+GUARD_PHOTO_WIDTH = _int("GUARD_PHOTO_WIDTH", 1024)
+GUARD_SPEAK = _bool("GUARD_SPEAK", True)  # gelen kişiye "fotoğrafını gönderdim" desin mi?
+
+# --- Sabah alarmı ---
+WAKE_SUNRISE_MINUTES = _int("WAKE_SUNRISE_MINUTES", 10)  # alarmdan önce ışık yavaşça açılır (0 = kapalı)
+WAKE_REPEAT_MINUTES = _int("WAKE_REPEAT_MINUTES", 3)  # "uyandım" denmezse kaç dakikada bir tekrar
+WAKE_REPEAT_COUNT = _int("WAKE_REPEAT_COUNT", 4)  # en fazla kaç kez uyandırmaya çalışsın

@@ -585,3 +585,143 @@ def test_yolo_world_classes_follow_learned_places(tmp_path):
     # dedektör etiketi sahne metninde Türkçe yer adıyla görünür
     scene = Scene([DetectedObject("wardrobe", 0.7, 0.5, 0.2)], [], time.time())
     assert "dolap (sağda" in scene.to_text(places.marker_names(), places.label_names())
+
+
+# ---------------------------------------------------------------- rutinler + Telegram
+from datetime import datetime as _dt, timedelta as _td  # noqa: E402
+
+from brain.routines import Routines  # noqa: E402
+from brain.telegram import Telegram  # noqa: E402
+
+
+class FakeTelegram:
+    enabled = True
+
+    def __init__(self):
+        self.photos, self.messages = [], []
+
+    def send_photo(self, jpeg, caption=""):
+        self.photos.append(caption)
+
+    def send_message(self, text):
+        self.messages.append(text)
+
+
+class PersonVision(FakeVision):
+    def __init__(self, robot):
+        super().__init__(robot)
+        self.person = False
+
+    def latest_scene(self):
+        objs = [DetectedObject("person", 0.9, 0.0, 0.3)] if self.person else []
+        return Scene(objs, [], time.time())
+
+
+def make_routines(tmp_path, **kw):
+    robot = FakeRobot(verbose=False)
+    vision = PersonVision(robot)
+    tg, voice = FakeTelegram(), SilentVoice()
+    r = Routines(robot, vision, voice, tg, path=tmp_path / "routines.json", **kw)
+    return r, robot, vision, tg, voice
+
+
+def test_guard_sends_photo_after_delay_with_cooldown(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "GUARD_ARM_DELAY_S", 60)
+    monkeypatch.setattr(config, "GUARD_COOLDOWN_S", 60)
+    r, robot, vision, tg, voice = make_routines(tmp_path)
+    t0 = _dt(2026, 12, 5, 14, 0, 0)
+    vision.person = True
+    r.tick(t0)  # kapalıyken hiçbir şey olmaz
+    assert tg.photos == []
+    r.set_guard(True, now=t0)
+    r.tick(t0 + _td(seconds=30))  # Çağan hâlâ çıkıyor: fotoğraf yok
+    assert tg.photos == []
+    r.tick(t0 + _td(seconds=61))
+    assert len(tg.photos) == 1 and "odanda biri var" in tg.photos[0]
+    assert robot.mood == "surprised" and voice.said  # gelen kişiye uyarı
+    r.tick(t0 + _td(seconds=90))  # bekleme süresi dolmadı
+    assert len(tg.photos) == 1
+    r.tick(t0 + _td(seconds=125))
+    assert len(tg.photos) == 2
+    r.set_guard(False)
+    r.tick(t0 + _td(seconds=400))
+    assert len(tg.photos) == 2
+    # açık/kapalı durumu dosyada saklanır
+    assert json.loads((tmp_path / "routines.json").read_text())["guard"] is False
+
+
+def test_study_timer_breaks_and_finishes(tmp_path):
+    r, robot, vision, tg, voice = make_routines(tmp_path)
+    t0 = _dt(2026, 12, 5, 16, 0)
+    r.start_study(25, 5, 2, now=t0)
+    r.tick(t0 + _td(minutes=24))
+    assert voice.said == []
+    r.tick(t0 + _td(minutes=25))
+    assert "mola" in voice.said[-1].lower() and robot.light_mode == "warm"
+    r.tick(t0 + _td(minutes=30))
+    assert r.study["round"] == 2 and r.study["phase"] == "study"
+    r.tick(t0 + _td(minutes=55))
+    assert r.study is None and "tebrik" in voice.said[-1].lower()
+    assert tg.messages  # bitince telefona da haber
+    r.start_study(10, 2, 1, now=t0)
+    assert "durduruldu" in r.stop_study()
+
+
+def test_wake_alarm_sunrise_ring_repeat_and_stop(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "WAKE_SUNRISE_MINUTES", 10)
+    monkeypatch.setattr(config, "WAKE_REPEAT_MINUTES", 3)
+    monkeypatch.setattr(config, "WAKE_REPEAT_COUNT", 3)
+    rings = []
+    r, robot, vision, tg, voice = make_routines(tmp_path, on_wake=lambda a, n: rings.append(n))
+    r.add_alarm("7:30", "all")
+    day = _dt(2026, 12, 7, 0, 0)  # pazartesi
+    r.tick(day.replace(hour=7, minute=21))
+    assert robot.light_mode == "warm" and rings == []  # gün doğumu başladı
+    r.tick(day.replace(hour=7, minute=30))
+    assert rings == [1]
+    r.tick(day.replace(hour=7, minute=31))
+    assert rings == [1]
+    r.tick(day.replace(hour=7, minute=33))
+    assert rings == [1, 2]
+    assert "Günaydın" in r.stop_alarm()
+    r.tick(day.replace(hour=7, minute=40))
+    assert rings == [1, 2] and robot.light_mode == "signature"
+    # aynı gün bir daha çalmaz, ertesi gün çalar
+    r.tick(day.replace(hour=7, minute=45))
+    assert rings == [1, 2]
+    r.tick(day.replace(hour=7, minute=30) + _td(days=1))
+    assert rings == [1, 2, 1]
+
+
+def test_wake_alarm_respects_days(tmp_path):
+    rings = []
+    r, *_ = make_routines(tmp_path, on_wake=lambda a, n: rings.append(n))
+    r.add_alarm("08:00", ["cumartesi"])
+    r.tick(_dt(2026, 12, 7, 8, 0))  # pazartesi
+    assert rings == []
+    r.tick(_dt(2026, 12, 12, 8, 0))  # cumartesi
+    assert rings == [1]
+
+
+def test_telegram_only_listens_to_owner():
+    tg = Telegram(token="x", chat_id="111")
+    updates = [
+        {"update_id": 1, "message": {"chat": {"id": 111}, "text": "/guard_on"}},
+        {"update_id": 2, "message": {"chat": {"id": 999}, "text": "/guard_off"}},
+        {"update_id": 3, "message": {"chat": {"id": 111}}},
+    ]
+    assert tg.messages_from_owner(updates) == ["/guard_on"]
+    assert not Telegram(token="", chat_id="").enabled
+
+
+def test_agent_routine_tools(tmp_path):
+    robot = FakeRobot(verbose=False)
+    r = Routines(robot, PersonVision(robot), SilentVoice(), FakeTelegram(), path=tmp_path / "routines.json")
+    agent, client, _ = make_agent(tmp_path, [])
+    agent.routines, agent.telegram = r, r.telegram
+    assert "açıldı" in agent.run_tool("guard_mode", {"on": True})
+    assert "başladı" in agent.run_tool("study_timer", {"action": "start", "study_minutes": 30})
+    assert "#1" in agent.run_tool("wake_alarm", {"action": "add", "time": "06:45", "days": "all"})
+    assert "06:45" in agent.run_tool("wake_alarm", {"action": "list"})
+    assert "Gönderildi (fotoğraflı)." == agent.run_tool("send_telegram", {"text": "selam", "with_photo": True})
+    assert "Rutinler:" in agent.system_prompt() and "açık" in agent.system_prompt()

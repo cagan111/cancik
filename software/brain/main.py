@@ -23,7 +23,9 @@ from brain.agent import CancikAgent  # noqa: E402
 from brain.memory import Memory  # noqa: E402
 from brain.places import Places  # noqa: E402
 from brain.robot import FakeRobot, RobotClient, RobotError  # noqa: E402
+from brain.routines import Routines  # noqa: E402
 from brain.tasks import Scheduler, TaskStore  # noqa: E402
+from brain.telegram import Telegram, TelegramError  # noqa: E402
 from brain.vision import Vision  # noqa: E402
 from brain.voice import Voice  # noqa: E402
 
@@ -32,6 +34,11 @@ HELP = """Komutlar:
   /places  bilinen yerler
   /ogren   odayı öğren (robot yerinde dönüp yerleri kendisi bulur)
   /tasks   zamanlanmış görevler
+  /guard on|off          oda bekçisini aç/kapat
+  /study [ders] [mola] [tur]   ders zamanlayıcısı (ör. /study 25 5 4), /study stop
+  /alarm SS:DD           her gün sabah alarmı kur, /alarm ile listele
+  /uyandim               çalan alarmı sustur
+  /rutin                 bekçi, ders ve alarm durumu
   /help    bu yardım
   /quit    çıkış"""
 
@@ -99,7 +106,12 @@ class App:
         self.memory = Memory()
         self.tasks = TaskStore()
         self.voice = Voice(self.robot, output=args.audio, enabled=not args.mute, listen_enabled=args.voice)
-        self.agent = CancikAgent(self.robot, self.vision, self.places, self.memory, self.tasks, self.voice)
+        self.telegram = Telegram()
+        if not self.telegram.enabled:
+            print("[Cancik] Telegram ayarlı değil: bekçi fotoğraf gönderemez (brain/telegram.py'ye bak).")
+        self.routines = Routines(self.robot, self.vision, self.voice, self.telegram, on_wake=self.on_wake)
+        self.agent = CancikAgent(self.robot, self.vision, self.places, self.memory, self.tasks, self.voice,
+                                 routines=self.routines, telegram=self.telegram)
         self.scheduler = Scheduler(self.tasks, self.on_task_due)
 
     # ------------------------------------------------------------------ olaylar
@@ -113,6 +125,47 @@ class App:
             f"Talimat: {task['instruction']}"
         )
         self.say_reply(reply)
+
+    def on_wake(self, alarm: dict, count: int) -> None:
+        print(f"\n[Alarm #{alarm['id']}] {alarm['time']} ({count}. deneme)")
+        reply = self.agent.chat(
+            f"[Sistem] Sabah alarmı #{alarm['id']} ({alarm['time']}) çaldı, bu {count}. deneme. "
+            "Çağan'ı uyandır: kısa ve neşeli bir günaydın de, saati ve varsa bugünkü görevlerini söyle. "
+            "Sonraki denemelerde biraz daha ısrarcı ol ama kibar kal. "
+            "Çağan 'uyandım' derse wake_alarm action=stop kullanacaksın."
+        )
+        self.say_reply(reply)
+
+    def on_telegram(self, text: str) -> None:
+        """Telefondan gelen mesaj. Kısa komutlar doğrudan çalışır, gerisi Claude'a gider."""
+        print(f"\n[Telegram] {text}")
+        cmd = text.split()[0].lower().split("@")[0]
+        if cmd in ("/start", "/help"):
+            reply = ("Komutlar: /guard_on, /guard_off, /photo, /status, /uyandim. "
+                     "Başka her şeyi normal yaz, Cancik cevap verir.")
+        elif cmd == "/guard_on":
+            reply = self.routines.set_guard(True)
+        elif cmd == "/guard_off":
+            reply = self.routines.set_guard(False)
+        elif cmd == "/uyandim":
+            reply = self.routines.stop_alarm()
+        elif cmd == "/status":
+            reply = self.routines.status_text()
+        elif cmd == "/photo":
+            jpeg = self.vision.latest_jpeg(1024) if self.vision else None
+            if jpeg:
+                self.telegram.send_photo(jpeg, "Cancik: şu an gördüğüm bu.")
+                return
+            reply = "Şu an kameradan görüntü alamıyorum."
+        else:
+            reply = self.agent.chat(f"[Telegram] {text}")
+        self.telegram.send_message(reply)
+
+    def _safe_telegram(self, text: str) -> None:
+        try:
+            self.on_telegram(text)
+        except TelegramError as exc:
+            print(f"[Telegram] Cevap gönderilemedi: {exc}")
 
     def checkin_loop(self) -> None:
         """Her CHECKIN_MINUTES dakikada bir: kamerada insan görürsek kısa bir hal hatır sor."""
@@ -156,6 +209,39 @@ class App:
             ))
         elif cmd == "/tasks":
             print(self.tasks.list_text())
+        elif cmd == "/guard":
+            parts = line.split()
+            on = len(parts) < 2 or parts[1].lower() in ("on", "ac", "aç", "1")
+            print(self.routines.set_guard(on))
+        elif cmd == "/study":
+            parts = line.split()[1:]
+            if parts and parts[0].lower() in ("stop", "dur"):
+                print(self.routines.stop_study())
+            elif parts and parts[0].lower() == "status":
+                print(self.routines.study_status())
+            else:
+                try:
+                    nums = [float(x) for x in parts[:3]]
+                except ValueError:
+                    print("Örnek: /study 25 5 4")
+                    return True
+                defaults = [25, 5, 4]
+                nums += defaults[len(nums):]
+                print(self.routines.start_study(nums[0], nums[1], int(nums[2])))
+        elif cmd == "/alarm":
+            parts = line.split()[1:]
+            if parts:
+                try:
+                    a = self.routines.add_alarm(parts[0], parts[1] if len(parts) > 1 else "all")
+                    print(f"Alarm #{a['id']} kuruldu: {a['time']}")
+                except ValueError as exc:
+                    print(exc)
+            else:
+                print(self.routines.alarms_text())
+        elif cmd in ("/uyandim", "/uyandım"):
+            print(self.routines.stop_alarm())
+        elif cmd == "/rutin":
+            print(self.routines.status_text())
         else:
             print(HELP)
         return True
@@ -190,6 +276,8 @@ class App:
         if self.vision:
             self.vision.start()
         self.scheduler.start()
+        self.routines.start()
+        self.telegram.start_polling(self._safe_telegram)
         threading.Thread(target=self.checkin_loop, name="checkin", daemon=True).start()
         try:
             if self.args.show and self.vision:
@@ -209,6 +297,8 @@ class App:
     def shutdown(self) -> None:
         self.stop_event.set()
         self.scheduler.stop()
+        self.routines.stop()
+        self.telegram.stop()
         try:
             self.robot.stop()  # güvenlik: çıkarken motorları durdur
         except (RobotError, ValueError):

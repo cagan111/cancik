@@ -65,6 +65,17 @@ Işık (8 LED):
   İş bitince ya da ışığa gerek kalmayınca tekrar "signature" moduna dön.
 - Parlaklığı ölçülü tut (genelde 40-100), asla Çağan'ın gözünü alma. Sebepsiz ışık değiştirme.
 
+Rutinler:
+- Oda bekçisi: Çağan "odayı koru", "bekçi modunu aç" derse guard_mode on=true. SADECE Çağan
+  açıkça isterse aç. Döndüğünü söylerse ya da kapatmanı isterse on=false ile kapat.
+- Ders molası: Çağan ders çalışacağını söylerse study_timer action=start ile zamanlayıcı başlat
+  (varsayılan 25 dk ders, 5 dk mola, 4 tur; Çağan başka süre söylerse onu kullan).
+- Sabah alarmı: "beni 7'de uyandır" gibi isteklerde wake_alarm action=add kullan (add_task değil).
+  Çağan "uyandım" derse wake_alarm action=stop ile alarmı sustur.
+- send_telegram ile Çağan'ın telefonuna mesaj (istersen kamera fotoğrafıyla) gönderebilirsin.
+  Sadece gerçekten gerekince ya da Çağan isterse kullan.
+- Telegram'dan gelen mesajlar "[Telegram]" ile başlar; Çağan evde olmayabilir, cevabın telefonuna gider.
+
 "[Sistem]" ile başlayan mesajlar Çağan'dan değil, senin kendi programından gelir
 (zamanı gelen görevler, hal hatır sorma zamanı gibi).
 Hal hatır sorarken kısa ve sevimli ol, asla dırdır etme ya da ders verir gibi konuşma.
@@ -72,6 +83,7 @@ Hal hatır sorarken kısa ve sevimli ol, asla dırdır etme ya da ders verir gib
 Şu an (bilgisayarın yerel saati): {now} ({part_of_day})
 Bildiğin yerler: {places}
 Zamanlanmış görev sayısı: {task_count}
+Rutinler: {routines}
 Hafızandaki notlar:
 {memory}"""
 
@@ -230,6 +242,57 @@ TOOLS = [
             "required": ["text"],
         },
     },
+    {
+        "name": "guard_mode",
+        "description": "Oda bekçisini aç/kapat. Açıkken odaya biri girerse fotoğrafı Telegram'dan Çağan'a gider. "
+                       "Sadece Çağan açıkça isterse aç.",
+        "input_schema": {
+            "type": "object",
+            "properties": {"on": {"type": "boolean"}},
+            "required": ["on"],
+        },
+    },
+    {
+        "name": "study_timer",
+        "description": "Ders/mola zamanlayıcısı. start: başlat, stop: durdur, status: kalan süre.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["start", "stop", "status"]},
+                "study_minutes": {"type": "number", "description": "bir ders turu, varsayılan 25"},
+                "break_minutes": {"type": "number", "description": "mola, varsayılan 5"},
+                "rounds": {"type": "integer", "description": "tur sayısı, varsayılan 4"},
+            },
+            "required": ["action"],
+        },
+    },
+    {
+        "name": "wake_alarm",
+        "description": "Sabah alarmı. add: kur (time + days), list: listele, delete: sil (id), "
+                       "stop: çalan alarmı sustur (Çağan uyandıysa).",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "enum": ["add", "list", "delete", "stop"]},
+                "time": {"type": "string", "description": "SS:DD, ör. 07:15"},
+                "days": {
+                    "description": "'all' ya da gün listesi, ör. ['pazartesi', 'salı']",
+                    "anyOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}}],
+                },
+                "id": {"type": "integer"},
+            },
+            "required": ["action"],
+        },
+    },
+    {
+        "name": "send_telegram",
+        "description": "Çağan'ın telefonuna Telegram mesajı gönder; with_photo=true ise kameradaki görüntüyü de ekle.",
+        "input_schema": {
+            "type": "object",
+            "properties": {"text": {"type": "string"}, "with_photo": {"type": "boolean"}},
+            "required": ["text"],
+        },
+    },
 ]
 
 
@@ -238,8 +301,11 @@ class ToolError(Exception):
 
 
 class CancikAgent:
-    def __init__(self, robot, vision, places, memory, tasks, voice, client=None, model: str | None = None):
+    def __init__(self, robot, vision, places, memory, tasks, voice, client=None, model: str | None = None,
+                 routines=None, telegram=None):
         self.robot = robot
+        self.routines = routines
+        self.telegram = telegram
         self.vision = vision
         self.places = places
         self.memory = memory
@@ -269,6 +335,7 @@ class CancikAgent:
             part_of_day=part_of_day(now),
             places=self.places.describe(),
             task_count=len(self.tasks.tasks),
+            routines=self.routines.status_text() if self.routines else "kapalı",
             memory=self.memory.summary(),
         )
 
@@ -423,7 +490,51 @@ class CancikAgent:
         if name == "say":
             self.voice.speak(str(args["text"]))
             return "Söylendi."
+        if name in ("guard_mode", "study_timer", "wake_alarm", "send_telegram"):
+            return self._routine_tool(name, args)
         raise ToolError(f"Böyle bir araç yok: {name}")
+
+    def _routine_tool(self, name: str, args: dict) -> str:
+        if name == "send_telegram":
+            if self.telegram is None or not self.telegram.enabled:
+                raise ToolError("Telegram ayarlı değil. Çağan .env dosyasına TELEGRAM_BOT_TOKEN ve "
+                                "TELEGRAM_CHAT_ID eklemeli.")
+            text = str(args["text"])
+            jpeg = self.vision.latest_jpeg(1024) if (args.get("with_photo") and self.vision) else None
+            try:
+                if jpeg:
+                    self.telegram.send_photo(jpeg, text)
+                else:
+                    self.telegram.send_message(text)
+            except Exception as exc:
+                raise ToolError(str(exc)) from None
+            return "Gönderildi" + (" (fotoğraflı)." if jpeg else ".")
+        if self.routines is None:
+            raise ToolError("Rutinler bu modda kapalı.")
+        r = self.routines
+        if name == "guard_mode":
+            return r.set_guard(bool(args["on"]))
+        action = str(args.get("action", ""))
+        if name == "study_timer":
+            if action == "start":
+                return r.start_study(args.get("study_minutes", 25), args.get("break_minutes", 5),
+                                     args.get("rounds", 4))
+            if action == "stop":
+                return r.stop_study()
+            return r.study_status()
+        # wake_alarm
+        if action == "add":
+            if not args.get("time"):
+                raise ToolError("Alarm için time (SS:DD) gerekli.")
+            alarm = r.add_alarm(str(args["time"]), args.get("days", "all"))
+            return f"Alarm #{alarm['id']} kuruldu: {alarm['time']}, günler: {alarm['days']}."
+        if action == "delete":
+            if r.delete_alarm(int(args.get("id", -1))):
+                return f"Alarm #{args['id']} silindi."
+            raise ToolError(f"#{args.get('id')} numaralı alarm yok. Alarmlar: {r.alarms_text()}")
+        if action == "stop":
+            return r.stop_alarm()
+        return r.alarms_text()
 
     def _remember_place(self, name: str, query: str | None) -> str:
         frame = self.vision.latest_frame() if self.vision else None
