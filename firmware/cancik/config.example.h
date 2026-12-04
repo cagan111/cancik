@@ -29,9 +29,9 @@
 // --- Hoparlor (MAX98357A I2S amfi + 8 ohm hoparlor) ---
 // Hoparlor takili degilse 0 yap; o zaman /play "no_speaker" der.
 #define SPEAKER_ENABLED 1
-// Ses seviyesi 0-21 arasi. Hoparlor sadece 0.5 W, o yuzden ust siniri 12 tuttuk.
-// Ses bozuk/cizirtili gelirse bu sayiyi dusur.
-#define MAX_VOLUME 12
+// Ses seviyesi 0-21 arasi. Hoparlor sadece 0.25 W (29 mm), amfi ise 3 W verebilir.
+// Hoparlor yanmasin diye ust siniri 8 tuttuk. Ses bozuk/cizirtili gelirse dusur.
+#define MAX_VOLUME 8
 
 // --- Gece lambasi (8 LED'li WS2812 cubuk) ---
 // LED cubugu takili degilse 0 yap; o zaman /light "no_light" der.

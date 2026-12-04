@@ -45,7 +45,7 @@ LED_Z, LED_SLOT = 11.0, (54.0, 8.0)          # yeşil ışık bandı (çene)
 LED_SKIN = 0.8                               # ışığı yayan ince duvar
 
 # Hoparlör (sol yan duvar)
-SPK_D, SPK_Z = 36.0, 50.0
+SPK_D, SPK_Z = 29.0, 50.0                    # 8 ohm 0.25 W, 29 mm hoparlor
 EAR_X = -4.0
 
 # Gövde plakası (2WD kitinin pleksi gövdesinin üstüne oturur)
@@ -115,7 +115,7 @@ def make_head() -> cq.Workplane:
 
     # Hoparlör: sol duvarda ızgara + içeride tutucu halka
     side = HEAD_W / 2
-    pts = [(x, z) for x in range(-12, 13, 4) for z in range(-12, 13, 4) if x * x + z * z <= 13 * 13]
+    pts = [(x, z) for x in range(-12, 13, 4) for z in range(-12, 13, 4) if x * x + z * z <= 11 * 11]
     holes = (cq.Workplane("XZ").pushPoints([(p[0], SPK_Z + p[1]) for p in pts])
              .circle(1.2).extrude(WALL + EAR_T + 3, both=True).translate((EAR_X, side, 0)))
     head = head.cut(holes)
@@ -254,7 +254,7 @@ def make_assembly(head, cover, base, shell) -> cq.Assembly:
     asm.add(box(2, 51, 10.2).translate((fx - 2.5, 0, zh + LED_Z)), name="ws2812_stick",
             color=C(0.0, 1.0, 0.45))
     asm.add(cyl(SPK_D / 2, 5, (HEAD_X, HEAD_W / 2 - WALL - 0.5, zh + SPK_Z), (0, -1, 0)),
-            name="speaker_36mm", color=C(0.3, 0.3, 0.3))
+            name="speaker_29mm", color=C(0.3, 0.3, 0.3))
     asm.add(box(2, 17.8, 19.3).translate((HEAD_X - 5, HEAD_W / 2 - WALL - 12, zh + 28)), name="max98357a",
             color=C("blue"))
     return asm

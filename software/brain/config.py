@@ -124,7 +124,7 @@ TTS_VOICE = _str("TTS_VOICE", "tr-TR-EmelNeural")  # erkek ses: tr-TR-AhmetNeura
 # Robot modunda mp3 dosyası bilgisayarda küçük bir web sunucusundan robota verilir.
 AUDIO_OUTPUT = _str("AUDIO_OUTPUT", "robot").lower()
 AUDIO_SERVER_PORT = _int("AUDIO_SERVER_PORT", 8765)
-ROBOT_VOLUME = _int("ROBOT_VOLUME", 15)  # 0-21
+ROBOT_VOLUME = _int("ROBOT_VOLUME", 8)  # 0-21 (firmware zaten MAX_VOLUME ile sinirlar)
 ROBOT_SPEAK_TIMEOUT_S = _float("ROBOT_SPEAK_TIMEOUT_S", 30.0)  # robot konuşmayı bitirmezse en fazla bu kadar bekle
 TTS_DIR = DATA_DIR / "tts"
 WHISPER_MODEL = _str("WHISPER_MODEL", "small")

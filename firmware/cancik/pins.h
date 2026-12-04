@@ -17,7 +17,7 @@
 #define SPEAKER_ENABLED 0
 #endif
 #ifndef MAX_VOLUME
-#define MAX_VOLUME 12
+#define MAX_VOLUME 8
 #endif
 #ifndef LIGHT_ENABLED
 #define LIGHT_ENABLED 0
