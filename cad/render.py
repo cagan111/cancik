@@ -59,10 +59,28 @@ def draw(items, path, elev, azim, skip=(), title=None):
 
 
 if __name__ == "__main__":
-    head, cover, base = cc.make_head(), cc.make_back_cover(), cc.make_base_plate()
-    items = collect(cc.make_assembly(head, cover, base))
+    head, cover, base, shell = cc.make_head(), cc.make_back_cover(), cc.make_base_plate(), cc.make_shell()
+    items = collect(cc.make_assembly(head, cover, base, shell))
     draw(items, OUT / "render_front.png", 22, 35, title="Cancik - full assembly")
-    draw(items, OUT / "render_back.png", 25, 215, skip=("back_cover",), title="Back cover off")
+    # "Açık" hali: ekranda gözler, çenede yeşil ışık
+    zh = 3.0 + cc.BASE_T + cc.SHELL_H
+    xf = cc.HEAD_X + cc.HEAD_D / 2 - cc.VISOR[3] - 0.2
+    on = []
+    for n, tr, col in items:
+        if n == "oled_1in3":
+            col = (0.02, 0.02, 0.03, 1)
+        if n == "ws2812_stick":
+            continue
+        on.append((n, tr, col))
+    for sy in (-1, 1):
+        eye = cc.cq.Workplane("YZ").rect(11, 15).extrude(0.4).edges("|X").fillet(4.5) \
+            .translate((xf, sy * 8.5, zh + cc.OLED_Z))
+        on.append(("eye", tris(eye.val()), (0.85, 1.0, 0.95, 1)))
+    glow = cc.cq.Workplane("YZ").rect(cc.LED_SLOT[0], 5).extrude(0.4).edges("|X").fillet(2.4) \
+        .translate((cc.HEAD_X + cc.HEAD_D / 2 + 0.6, 0, zh + cc.LED_Z))
+    on.append(("glow", tris(glow.val()), (0.0, 1.0, 0.43, 1)))
+    draw(on, OUT / "render_finished.png", 14, 28, title="Cancik - finished (eyes + signature light on)")
+    draw(items, OUT / "render_back.png", 25, 215, skip=("back_cover", "body_shell"), title="Shell and back cover off")
     draw(items, OUT / "render_side.png", 5, 90, title="Side view")
     hp = [("head", tris(head.val()), (0.15, 0.15, 0.15, 1))]
     draw(hp, OUT / "render_head_front.png", 15, 20, title="Head (printed part)")
