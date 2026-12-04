@@ -2,59 +2,42 @@
 
 ![Cancik](cad/out/render_finished.png)
 
-## Cancik nedir?
-
-Cancik yıllardır yapmak istediğim bana özel tasarlanmış bir robot.
-
-## Neden?
-
-Bu robotu yapmayı hep istiyordum hack clubtaki mali yardımı gördüm .
-
-## Neler yapacak?
-
-Odamda izinsiz giren kişilerin fotosunj çekicek ve bana telegram üzerinden yollayacak ders çalışırken mola zamanlarımı hatırlatıcak,sabahları beni uyandırıcak.
-
-## Nasıl çalışıyor?
-
-Robotun kafasında çeşitli algılayıcılar var gerektiğinde ai dan destek alarak gerekli işlemleri tamamlıyor .
-
-## Benim için
-
-Bu benim ilk donanım projem eskiler hep yazılım üzerineydi .
-
-## 2. sürüm
-
-2.sürümde güneş paneli ve markete gitme özelliği getirmek istiyorum.
+Cancik is a personalized robot that I have wanted to build for years. I have always dreamed of building this robot, and when I discovered Hack Club’s financial support, I saw an opportunity to make it a reality.
+The robot will take pictures of anyone who enters my room without permission and send them to me via Telegram. It will remind me when to take breaks while studying and wake me up in the mornings.
+The robot has various sensors in its head and uses AI assistance whenever necessary to perform its tasks.
+This is my first hardware project, as all my previous projects were software-based. In the second version, I would like to add a solar panel and give the robot the ability to go to the grocery store on its own.
 
 ## 3D model
 
-| Bitmiş hali | Yandan | İçi (kabuk açık) |
+| Finished | Side | Inside (shell off) |
 |---|---|---|
 | ![](cad/out/render_finished.png) | ![](cad/out/render_side.png) | ![](cad/out/render_back.png) |
 
-- CAD kaynağı: [`cad/cancik_cad.py`](cad/cancik_cad.py)
-- Tam montaj (STEP): [`cad/out/cancik_assembly.step`](cad/out/cancik_assembly.step)
-- Basılacak parçalar (STL): `head.stl`, `body_shell.stl`, `back_cover.stl`, `base_plate.stl`
+- CAD source: [`cad/cancik_cad.py`](cad/cancik_cad.py)
+- Full assembly (STEP): [`cad/out/cancik_assembly.step`](cad/out/cancik_assembly.step)
+- Printed parts (STL): `head.stl`, `body_shell.stl`, `back_cover.stl`, `base_plate.stl`
 
-## Bağlantılar
+## Wiring
 
-| Parça | Parça pini | XIAO ESP32S3 pini |
+![Wiring diagram](docs/wiring_diagram.png)
+
+| Part | Part pin | XIAO ESP32S3 pin |
 |---|---|---|
-| DRV8833 | AIN1 / AIN2 (sol motor) | D0 / D1 |
-| DRV8833 | BIN1 / BIN2 (sağ motor) | D2 / D3 |
+| DRV8833 | AIN1 / AIN2 (left motor) | D0 / D1 |
+| DRV8833 | BIN1 / BIN2 (right motor) | D2 / D3 |
 | DRV8833 | VM | 4xAA (+) |
 | OLED + VL53L0X | SDA / SCL | D4 / D5 |
 | OLED + VL53L0X | VCC / GND | 3V3 / GND |
 | MAX98357A | BCLK / LRC / DIN | D6 / D7 / D8 |
 | MAX98357A | VIN / GND | 5V / GND |
 | WS2812 stick | DIN / 5V / GND | D9 / 5V / GND |
-| Tüm GND'ler | GND | ortak GND (pil eksisi dahil) |
+| All GNDs | GND | common GND (incl. battery -) |
 
-## Malzeme listesi (BOM)
+## Bill of materials
 
-Tamamı: [`bom.csv`](bom.csv)
+Full list: [`bom.csv`](bom.csv)
 
-| Parça | Adet | Ne işe yarıyor | Fiyat (TL) | USD | Link |
+| Part | Qty | Purpose | Price (TRY) | USD | Link |
 |---|---|---|---|---|---|
 | Seeed Studio XIAO ESP32S3 Sense | 1 | Main board with camera and microphone | 1177.38 | 23.63 | [link](https://www.e-komponent.com/113991115-xiao-esp32s3-sense-seeed-studio) |
 | 2WD Robot Car Kit (chassis + 2 TT motors + wheels + 4xAA holder) | 1 | Body and drive | 324.36 | 6.51 | [link](https://www.direnc.net/2wd-robot-araba-kit-2wd-smart-car) |
@@ -73,11 +56,11 @@ Tamamı: [`bom.csv`](bom.csv)
 | Shipping - komponentci.net (estimate; free only over 2000 TRY) | 1 | Shipping | 150.00 | 3.01 | [link](https://www.komponentci.net) |
 | Shipping - e-komponent (included in board price) | 1 | Shipping | 0.00 | 0.00 | [link](https://www.e-komponent.com/113991115-xiao-esp32s3-sense-seeed-studio) |
 | Shipping - robotistan.com (estimate; free only over 1500 TRY) | 1 | Shipping | 100.00 | 2.01 | [link](https://www.robotistan.com) |
-| **TOPLAM (kargo dahil)** | | | **3751.83** | **75.30** | |
+| **TOTAL (incl. shipping)** | | | **3751.83** | **75.30** | |
 
-## Klasörler
+## Folders
 
-- `firmware/` – robotun kodu (XIAO ESP32S3)
-- `software/` – bilgisayarda çalışan beyin (Claude)
-- `cad/` – 3D tasarım
-- `JOURNAL.md` – günlük
+- `firmware/` – robot firmware (XIAO ESP32S3)
+- `software/` – laptop brain (Claude, vision, voice, Telegram, room guard, study timer, wake alarm)
+- `cad/` – 3D design
+- `JOURNAL.md` – journal
